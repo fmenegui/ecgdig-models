@@ -1,16 +1,26 @@
-# Publishes the model of one training run of fmenegui/ecg-digitalization-classic as a release here.
+# Publishes the model of one training run of fmenegui/ecg-classic (or another source repository) as
+# a release here.
 #
-# The run's artifact (gpu-<tag>-<run>) is downloaded from that public repository; its log is
-# checked, and a model trained on pages of the Kaggle competition (real strips, the Kaggle token) is
-# refused: this repository is public. Release body = the description given + the training command,
-# code commit and final validation read from the log.
+# The run's artifact (gpu-<tag>-<run>) is downloaded from that public repository and its log is
+# checked. A model trained on images of the Kaggle competition (real strips, the Kaggle token) is
+# refused unless kaggle_trained_ok is true: the owner decided on Dec 1, 2026 that such weights may be
+# published, with the attribution of the data (PTB-XL, ECG-Image-Kit / ECG-Image-Database, the
+# Kaggle training set). The competition data itself is never published. Release body = the
+# description given + the training command, code commit and final validation read from the log.
 name: Release a model
 on:
   workflow_dispatch:
     inputs:
       run_id:
-        description: gpu-train.yml run of ecg-digitalization-classic
+        description: gpu-train.yml run of the source repository
         required: true
+      source_repo:
+        description: repository of the training run
+        default: fmenegui/ecg-classic
+      kaggle_trained_ok:
+        description: publish a model trained on Kaggle training images (owner's decision, Dec 1, 2026)
+        type: boolean
+        default: false
       release_tag:
         description: e.g. page-v3
         required: true
@@ -18,7 +28,7 @@ on:
         description: e.g. Page structure v3
         required: true
       files:
-        description: files of the artifact to attach, space separated
+        description: files of the artifact to attach, space separated; name:asset renames (trace_seg.onnx:row.onnx)
         default: page_best.onnx page_best.pt val.json
       notes:
         description: one paragraph on what the model is and how it was trained
@@ -31,14 +41,16 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       RUN: ${{ inputs.run_id }}
+      SRC: ${{ inputs.source_repo }}
     steps:
       - uses: actions/checkout@v4
       - name: Artifact of the training run
         run: |
           case "$RUN" in (*[!0-9]*|'') echo "run_id must be a number"; exit 1;; esac
-          gh run download "$RUN" -R fmenegui/ecg-digitalization-classic -D dl
+          gh run download "$RUN" -R "$SRC" -D dl
           find dl -type f | sed 's/^/  /'
-      - name: Refuse models trained on Kaggle competition pages
+      - name: Refuse models trained on Kaggle competition pages (unless kaggle_trained_ok)
+        if: ${{ !inputs.kaggle_trained_ok }}
         run: |
           L=$(find dl -name log.txt | head -1)
           [ -n "$L" ] || { echo "no training log in the artifact"; exit 1; }
@@ -51,7 +63,7 @@ jobs:
           {
             echo "${{ inputs.notes }}"
             echo
-            echo "- Training run: [fmenegui/ecg-digitalization-classic run $RUN](https://github.com/fmenegui/ecg-digitalization-classic/actions/runs/$RUN)"
+            echo "- Training run: [$SRC run $RUN](https://github.com/$SRC/actions/runs/$RUN)"
             echo "- Code: $(grep -m1 -aE '^[0-9a-f]{7} ' "$L" || echo unknown)"
             echo "- Steps: $(grep -a '^done' "$L" | tail -1)"
             echo "- Best validation score: $(grep -a '^best' "$L" | tail -1)"
@@ -64,8 +76,19 @@ jobs:
             echo '```'
           } > notes.md
           cat notes.md
-          F=""
+          if [ "${{ inputs.kaggle_trained_ok }}" = "true" ]; then
+            {
+              echo
+              echo "Trained on images derived from PTB-XL (Wagner et al., PhysioNet, CC BY 4.0) via ECG-Image-Kit /"
+              echo "ECG-Image-Database (Reyna et al., arXiv 2409.16612) and the training set of the Kaggle competition"
+              echo "PhysioNet - Digitization of ECG Images. Published by the owner's decision of Dec 1, 2026."
+            } >> notes.md
+          fi
+          echo >> notes.md; echo "Not a medical device: for research use; check every digitized ECG against the original." >> notes.md
+          mkdir -p up; F=""
           for f in ${{ inputs.files }}; do
-            p=$(find dl -name "$f" | head -1); [ -n "$p" ] && F="$F $p" || echo "missing $f"
+            src="${f%%:*}"; dst="${f#*:}"
+            p=$(find dl -name "$src" | head -1)
+            if [ -n "$p" ]; then cp "$p" "up/$dst"; F="$F up/$dst"; sha256sum "up/$dst"; else echo "missing $src"; exit 1; fi
           done
           gh release create "${{ inputs.release_tag }}" $F -t "${{ inputs.title }}" -F notes.md --target main
