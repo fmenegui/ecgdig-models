@@ -1,18 +1,32 @@
-# ecgdig models
+# ecgdig | Optional models for ECG image digitization
 
-Network weights used by [ecg-digitalization-classic](https://github.com/fmenegui/ecg-digitalization-classic)
-(`ecgdig`): one GitHub release per trained model, with the ONNX file ecgdig loads and the PyTorch
-checkpoint to continue training from.
+The [ecgdig ECG digitizer](https://github.com/fmenegui/ecg-classic) runs without trained weights
+in classical mode. This repository hosts the ONNX files used by its hybrid reader.
+See the [installation instructions](https://github.com/fmenegui/ecg-classic#hybrid-reader)
+or [try the hybrid reader in your browser](https://fmenegui.com/ecg-classic/).
 
-Every release names the training run (a `gpu-train.yml` run of ecg-digitalization-classic), the
-code commit, the training data and the validation numbers.
+## Recommended pair
 
-Training data: pages and photos rendered from PTB-XL signals (PhysioNet, CC BY 4.0) with
-ecg-torch-renderer. PM-ECG-ID and LITFL are never used for training; the PM-ECG-ID source ECGs are
-removed from the PTB-XL bank. Weights trained on pages of the Kaggle "PhysioNet - Digitization of ECG
-Images" competition are not published here.
-
-| Release | Network | Config field |
+| Release | Files for inference | Role |
 |---|---|---|
-| `page-*` | page structure (rows, lead changes, lead names) | `page_model` |
-| `dewarp-*` | photo flattening field | `dewarp_model` |
+| [row-step1](https://github.com/fmenegui/ecgdig-models/releases/tag/row-step1) | `row.onnx` and `row.json` in the same directory | Trace height within a row. The JSON file specifies the horizontal scale. |
+| [page-v3](https://github.com/fmenegui/ecgdig-models/releases/tag/page-v3) | `page_best.onnx` | Row positions, column boundaries and lead labels |
+
+After installing ecgdig with the `hybrid` extra, run this command in the directory with the three files.
+
+```bash
+ecgdig ecg.jpg -o out --row-model row.onnx --page-model page_best.onnx
+```
+
+[All releases](https://github.com/fmenegui/ecgdig-models/releases) include earlier page models
+(`page-v1` and `page-v2`) and optional photo rectification models (`dewarp-v1` and `dewarp-v2`).
+Use the `page_model`, `row_model` and `dewarp_model` arguments of `ecgdig.Config` for the corresponding files.
+
+## Training data
+
+The page and dewarping models used renders of PTB-XL recordings. The row model also used
+ECG-Image-Kit strips and real strips from the training set of the Kaggle PhysioNet ECG image
+digitization competition. See the [row release notes](https://github.com/fmenegui/ecgdig-models/releases/tag/row-step1)
+for the training mixture and attribution. PM-ECG-ID and LITFL images were excluded from training.
+
+For research use. Check the recovered signals against the original page.
